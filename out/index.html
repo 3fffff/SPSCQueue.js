@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>SPSC Web Worker Demo</title>
+</head>
+
+<body>
+    <h1>SPSC Wait-Free Queue test</h1>
+    <div id="status">Checking SharedArrayBuffer support...</div>
+    <div id="stats"></div>
+
+    <script type="module">
+        import { Struct } from "./Struct.js";
+        import { SPSCQueue } from "./SPSCQueue.js";
+        import { SPSC } from "./spsc.js"
+
+        // Check SharedArrayBuffer support
+        if (typeof SharedArrayBuffer === 'undefined') {
+            document.getElementById('status').innerHTML =
+                '❌ SharedArrayBuffer not available.<br>' +
+                '⚠️ Server must send Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers.';
+        } else {
+            document.getElementById('status').innerHTML = '✅ SharedArrayBuffer available!';
+
+            const imageDef = {
+                x: ['uint8'],
+                y: ['uint8'],
+                z: ['uint8'],
+                w: ['uint32']
+            };
+
+
+            const ArrDef = {
+                x: ['uint8'],
+                A: ['uint32', 64],
+            };
+
+            const arr = new Struct(ArrDef)
+            arr.x = 10
+            arr.A[5] = 2000
+            arr.A[10] = 30000
+            console.log(arr.bytes)
+            console.log(new Uint32Array(arr.A))
+            const structOpts = {
+                structDef: imageDef,
+                pack: 4,  // 16-byte alignment for SIMD
+                capacity: 25000
+            }
+            const queue = new SPSCQueue(structOpts);
+
+            // Create worker
+            const workerProducer = new Worker('worker.js', { type: 'module' });
+            const workerConsumer = new Worker('worker.js', { type: 'module' });
+
+            const initMessage = {
+                type: 'init',
+                structDef: imageDef, 
+                pack: 4,
+                capacity: 25000,
+                buffer: queue.buffer
+            };
+
+            workerProducer.postMessage({ ...initMessage, role: 'producer' });
+            workerConsumer.postMessage({ ...initMessage, role: 'consumer' });
+
+            /*   const queue = new SPSC(25500, Uint32Array);
+   
+               // Create worker
+               const workerProducer = new Worker('workers.js', { type: 'module' });
+               const workerConsumer = new Worker('workers.js', { type: 'module' });
+               const initMessage = {
+                   type: 'init',
+                   capacity: 25500,
+                   buffer: queue.sharedbuffer, 
+               };
+
+               workerProducer.postMessage({ ...initMessage, role: 'producer' });
+               workerConsumer.postMessage({ ...initMessage, role: 'consumer' });*/
+        }
+    </script>
+</body>
+
+</html>

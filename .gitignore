@@ -1,0 +1,6 @@
+/out/*.js
+/out/*.ts
+/out/*.map
+/.vscode
+/node_modules
+package-lock.json
