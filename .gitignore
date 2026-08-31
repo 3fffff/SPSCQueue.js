@@ -1,6 +1,12 @@
 /out/*.js
 /out/*.ts
 /out/*.map
+/out/server/*.js
+/out/server/*.ts
+/out/server/*.map
+/out/test/*.js
+/out/test/*.ts
+/out/test/*.map
 /.vscode
 /node_modules
 package-lock.json

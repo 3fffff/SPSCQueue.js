@@ -34,7 +34,6 @@ export class Struct<T extends StructDef = StructDef> {
     _le: boolean;
     _offsets: Record<keyof T, number>;
     
-    // Кэш для массивов переведен на Map для удобной работы по строковым именам полей
     _arrayViews = new Map<string, any>(); 
 
     size: number;
@@ -86,7 +85,6 @@ export class Struct<T extends StructDef = StructDef> {
         return view;
     }
 
-    // Запись в массив
     _setArray(fieldName: string, off: number, typeName: TypeName, cnt: number, val: any) {
         const view = this._getArray(fieldName, off, typeName, cnt);
         view.set(val);

@@ -8,6 +8,9 @@ import fastifyCors from '@fastify/cors'
 // Setup __dirname equivalent for ESM in TypeScript
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
+const parentDir = path.join(__dirname, '..')
+
+console.log(parentDir)
 
 const PORT = 3000;
 
@@ -34,7 +37,7 @@ fastify.addHook('onRequest', async (request, reply) => {
 })
 
 fastify.register(fastifyStatic, {
-    root: __dirname,
+    root: parentDir,
     wildcard: false,     
     cacheControl: false,  
 
@@ -48,7 +51,7 @@ fastify.register(fastifyStatic, {
 })
 
 fastify.get('/*', async (request, reply) => {
-    return reply.sendFile('index.html')
+    return reply.sendFile('test_spsc.html')
 })
 
 const start = async () => {

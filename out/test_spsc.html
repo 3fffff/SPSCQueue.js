@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>SPSC Web Worker Demo</title>
+</head>
+
+<body>
+    <h1>SPSC Wait-Free Queue test</h1>
+    <div id="status">Checking SharedArrayBuffer support...</div>
+    <div id="stats"></div>
+
+    <script type="module">
+        import {Struct} from "./Struct.js";
+        import {SPSCQueue} from "./SPSCQueue.js";
+        import {SPSC} from "./spsc.js"
+
+        // Check SharedArrayBuffer support
+        if (typeof SharedArrayBuffer === 'undefined') {
+            document.getElementById('status').innerHTML =
+                '❌ SharedArrayBuffer not available.<br>' +
+                '⚠️ Server must send Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers.';
+        } else {
+            document.getElementById('status').innerHTML = '✅ SharedArrayBuffer available!';
+
+            const queue = new SPSC(25500, Uint32Array);
+
+            // Create worker
+            const workerProducer = new Worker('./test/test_spsc.js', {type: 'module'});
+            const workerConsumer = new Worker('./test/test_spsc.js', {type: 'module'});
+            const initMessage = {
+                type: 'init',
+                capacity: 25500,
+                buffer: queue.sharedbuffer,
+            };
+
+            workerProducer.postMessage({...initMessage, role: 'producer'});
+            workerConsumer.postMessage({...initMessage, role: 'consumer'});
+        }
+    </script>
+</body>
+
+</html>

@@ -8,7 +8,7 @@
   "main": "server.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node out/server.js"
+    "start": "node out/server/server.js"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.0",

@@ -106,25 +106,23 @@ export class SPSC<T extends number = number> {
             tail = this.cachedReader;
             used = (head >= tail) ? (head - tail) : (this.cap - tail + head);
             free = this.cap - 1 - used;
+            if (free < len) return 0;
         }
-        if (free < len) return 0;
-        const toWrite = Math.min(len, free);
-        if (toWrite <= 0) return 0;
 
-        const spaceToEnd = this.cap - head; 
-        if (toWrite <= spaceToEnd) {
-            this.data.set(source.subarray(offset, offset + toWrite), head);
+        const spaceToEnd = this.cap - head;
+        if (len <= spaceToEnd) {
+            this.data.set(source.subarray(offset, offset + len), head);
         } else {
             this.data.set(source.subarray(offset, offset + spaceToEnd), head);
-            this.data.set(source.subarray(offset + spaceToEnd, offset + toWrite), 0);
+            this.data.set(source.subarray(offset + spaceToEnd, offset + len), 0);
         }
 
-        this.localWriter = (head + toWrite);
+        this.localWriter = (head + len);
         if (this.localWriter >= this.cap)
             this.localWriter -= this.cap;
         Atomics.store(this.view, this.hOff, this.localWriter);
 
-        return toWrite;
+        return len;
     }
 
     // CONSUMER: Batch process
@@ -141,12 +139,13 @@ export class SPSC<T extends number = number> {
         while (tail !== headSnapshot) {
             fn(this.data[tail] as T);
             tail = (tail + 1);
-            if (tail == this.cap)
-                tail = 0;
+            if (tail == this.cap) tail = 0;
             count++;
         }
-        this.localReader = tail
-        Atomics.store(this.view, this.tOff, this.localReader);
+        if (count > 0) {
+            this.localReader = tail
+            Atomics.store(this.view, this.tOff, this.localReader);
+        }
         return count;
     }
 

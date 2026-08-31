@@ -1,3 +1,4 @@
+import { listEndpoints } from "node:quic";
 import { Struct, StructDef } from "./Struct.js";
 
 const CACHE_LINE = 64;  // bytes
@@ -103,13 +104,11 @@ export class SPSCQueue {
         }
         //check if the numbers of elements int the array is greater then the number of free elements in the queue
         if (free < len) return 0;
-        const toWrite = Math.min(len, free);
-        if (toWrite === 0) return 0;
 
         let byteOffset = head * this.structSize;
         const toEnd = this.cap - head;
-        const firstPart = Math.min(toWrite, toEnd);
-        const secondPart = toWrite - firstPart;
+        const firstPart = Math.min(len, toEnd);
+        const secondPart = len - firstPart;
 
         for (let i = 0; i < firstPart; i++) {
             const struct = values[i]
@@ -126,13 +125,13 @@ export class SPSCQueue {
             }
         }
 
-        let nextHead = (head + toWrite);
+        let nextHead = (head + len);
         if (nextHead >= this.cap)
             nextHead -= this.cap;
         this.localWriter = nextHead;
         Atomics.store(this.view, this.hOff, nextHead);
 
-        return toWrite;
+        return len;
     }
 
     pop(): Struct<StructDef> | null {
@@ -180,9 +179,10 @@ export class SPSCQueue {
             count++;
 
         }
-        Atomics.store(this.view, this.tOff, tail);
-
-        this.localReader = tail;
+        if (count > 0) {
+            Atomics.store(this.view, this.tOff, tail);
+            this.localReader = tail;
+        }
         return count;
     }
 
