@@ -1,5 +1,5 @@
 import { SPSCQueue } from "../SPSCQueue.js";
-import { Struct } from "../Struct.js";
+import { InferStruct, Struct } from "../Struct.js";
 
 let queue: SPSCQueue;
 
@@ -26,26 +26,32 @@ self.onmessage = (e) => {
 };
 
 function produce(structOpts: any) {
+    const imageDef = {
+        x: ['uint8'],
+        y: ['uint8'],
+        z: ['uint8'],
+        w: ['uint32'],
+        data: ['uint8', 4]
+    } as const;
+
     const structData = new Struct(structOpts.structDef, structOpts.pack) as any;
 
     let totalPushed = 0;
     let lastLogTime = performance.now();
     let opsBeforeTimeCheck = 0;
-
     let testCounter = 0;
+    let spinCount = 0;
 
     while (true) {
         structData.x = testCounter;
-        // structData.y = 0;
-        // structData.z = 0;
-        // structData.w = 0;
 
-        let spinCount = 0;
+        structData.set_data(0, testCounter);
+        structData.set_data(1, (testCounter + 1) & 0xFF);
+        structData.set_data(2, (testCounter + 2) & 0xFF);
+        structData.set_data(3, (testCounter + 3) & 0xFF);
 
-        // if (queue.waitForSpace(10)) {
         if (queue.push(structData)) {
             testCounter = (testCounter + 1) & 0xFF;
-
             totalPushed++;
             opsBeforeTimeCheck++;
             spinCount = 0;
@@ -59,10 +65,11 @@ function produce(structOpts: any) {
                     lastLogTime = now;
                 }
             }
-        }
-        spinCount++;
-        if (spinCount > 2000) {
-            for (let i = 0; i < 50; i++) { /* simple spin lock*/ }
+        } else {
+            spinCount++;
+            if (spinCount > 2000) {
+                for (let i = 0; i < 50; i++) { /* simple spin lock */ }
+            }
         }
     }
 }
@@ -82,9 +89,19 @@ function consume() {
             if (expectedX === -1) {
                 expectedX = currentX;
             }
-            if (currentX !== expectedX && !hasError) {
-                console.error(`ERROR counters is not same! Expected: ${expectedX}, received: ${currentX}`);
-                hasError = true; 
+
+            const d0 = item.get_data(0);
+            const d1 = item.get_data(1);
+            const d2 = item.get_data(2);
+            const d3 = item.get_data(3);
+
+            if ((currentX !== expectedX ||
+                d0 !== currentX ||
+                d1 !== ((currentX + 1) & 0xFF) ||
+                d2 !== ((currentX + 2) & 0xFF) ||
+                d3 !== ((currentX + 3) & 0xFF)) && !hasError) {
+                console.error(`ERROR data mismatch! Expected X: ${expectedX}, got X: ${currentX}, array: [${d0}, ${d1}, ${d2}, ${d3}]`);
+                hasError = true;
             }
 
             expectedX = (currentX + 1) & 0xFF;
@@ -100,7 +117,7 @@ function consume() {
 
             if (elapsed >= 1000) {
                 const itemsPerSecond = Math.round((globalPoppedCounter / elapsed) * 1000);
-                console.log(`READER received items: ${itemsPerSecond} els/sec. Counters are same: ${hasError ? '❌ ' : '✅ '}`);
+                console.log(`READER received items: ${itemsPerSecond} els/sec. Counters and arrays are same: ${hasError ? '❌ ' : '✅ '}`);
 
                 globalPoppedCounter = 0;
                 lastLogTime = now;

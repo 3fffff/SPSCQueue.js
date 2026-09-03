@@ -50,9 +50,14 @@ fastify.register(fastifyStatic, {
 
 })
 
-fastify.get('/*', async (request, reply) => {
+fastify.get('/SPSCQueue', async (request, reply) => {
+    return reply.sendFile('testSPSCQueue.html')
+})
+
+fastify.get('/SPSC', async (request, reply) => {
     return reply.sendFile('test_spsc.html')
 })
+
 
 const start = async () => {
     try {

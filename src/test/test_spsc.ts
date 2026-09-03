@@ -4,7 +4,7 @@ let queue: SPSC
 
 self.onmessage = (e) => {
     if (e.data.type === 'init') {
-        queue = new SPSC(e.data.capacity, Uint32Array, e.data.buffer)
+        queue = new SPSC(e.data.capacity, Uint32Array, e.data.buffer, false)
     }
 
     if (e.data.role == "producer")
@@ -23,13 +23,15 @@ function produce() {
     let lastLogTime = performance.now();
     let opsBeforeTimeCheck = 0;
 
-
+    let i = 0;
     while (true) {
-        const pushed = queue.pushBatch(array, 256);
+        const pushed = queue.push(i);
 
-        if (pushed > 0) {
-            totalPushed += pushed;
-            opsBeforeTimeCheck += pushed;
+
+        if (pushed) {
+            i = (i + 1) & 0xFF
+            totalPushed += 1;
+            opsBeforeTimeCheck += 1;
 
 
             if (opsBeforeTimeCheck >= 50000) {
@@ -41,6 +43,7 @@ function produce() {
                     lastLogTime = now;
                 }
             }
+
         } else {
             for (let i = 0; i < 200; i++) { /* Pause */ }
         }
@@ -56,7 +59,7 @@ function consume() {
     let hasError = false;
 
     while (true) {
-        const poppedCount = queue.popAll((item: any) => {
+        const processItem = (item: number) => {
             const currentX = item;
 
             if (expectedX === -1) {
@@ -68,9 +71,9 @@ function consume() {
                 hasError = true;
             }
 
-
             expectedX = (currentX + 1) & 0xff;
-        });
+        };
+        const poppedCount = queue.popAll(processItem);
 
         globalPoppedCounter += poppedCount;
         opsBeforeTimeCheck += poppedCount;

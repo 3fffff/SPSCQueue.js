@@ -1,4 +1,3 @@
-import { listEndpoints } from "node:quic";
 import { Struct, StructDef } from "./Struct.js";
 
 const CACHE_LINE = 64;  // bytes
@@ -30,8 +29,9 @@ export class SPSCQueue {
 
     private readonly structDef: StructDef;
     private tmp: Struct<StructDef>;
+    private notify: boolean = false;
 
-    constructor(opts: StructQueueOpts<StructDef>) {
+    constructor(opts: StructQueueOpts<StructDef>, notify?: boolean) {
         const cap = opts.capacity ?? 64;
         this.structDef = opts.structDef;
         this.cap = cap;
@@ -45,6 +45,10 @@ export class SPSCQueue {
 
         this.hOff = 0;
         this.tOff = CACHE_LINE / 4; // 16 words = 64 bytes
+
+        if (notify === undefined)
+            this.notify = false
+        else this.notify = notify
 
         if (!opts.buffer) {
             this.sharedBuffer = new SharedArrayBuffer(totalBytes);
@@ -71,7 +75,6 @@ export class SPSCQueue {
         let nextHead = (head + 1);
         if (nextHead == this.cap)
             nextHead = 0;
-        //сравнение с cap а не cap-1 потому что проверяем head+1
         if (nextHead === this.cachedReader) {
             this.cachedReader = Atomics.load(this.view, this.tOff);
             if (nextHead === this.cachedReader) return false;
@@ -82,6 +85,8 @@ export class SPSCQueue {
 
         this.localWriter = nextHead;
         Atomics.store(this.view, this.hOff, nextHead);
+        if (this.notify)
+            Atomics.notify(this.view, this.hOff, 1)
 
         return true;
     }
@@ -101,9 +106,9 @@ export class SPSCQueue {
             const actualTail = this.cachedReader;
             used = (head >= actualTail) ? (head - actualTail) : (this.cap - actualTail + head);
             free = this.cap - 1 - used;
+            //check if the numbers of elements int the array is greater then the number of free elements in the queue
+            if (free < len) return 0;
         }
-        //check if the numbers of elements int the array is greater then the number of free elements in the queue
-        if (free < len) return 0;
 
         let byteOffset = head * this.structSize;
         const toEnd = this.cap - head;
@@ -130,18 +135,35 @@ export class SPSCQueue {
             nextHead -= this.cap;
         this.localWriter = nextHead;
         Atomics.store(this.view, this.hOff, nextHead);
+        if (this.notify)
+            Atomics.notify(this.view, this.hOff, 1)
 
         return len;
     }
 
-    pop(): Struct<StructDef> | null {
+    waitForData(): boolean {
         const tail = this.localReader;
-
-        if (tail === this.cachedWriter) {
+        if (this.cachedWriter === tail) {
             this.cachedWriter = Atomics.load(this.view, this.hOff);
-            if (tail === this.cachedWriter) return null;
-        }
 
+            if (this.notify) {
+                while (this.cachedWriter === tail) {
+                    Atomics.wait(this.view, this.hOff, this.cachedWriter);
+                    this.cachedWriter = Atomics.load(this.view, this.hOff);
+                }
+            }
+            else if (this.cachedWriter === tail) {
+                return false;
+            }
+        }
+        return true
+    }
+
+    pop(): Struct<StructDef> | null {
+        const result = this.waitForData()
+        if (result == false) return null;
+
+        const tail = this.localReader;
         const byteOffset = tail * this.structSize;
 
         this.tmp.setDataToStruct(this.data, byteOffset);
@@ -156,12 +178,9 @@ export class SPSCQueue {
     }
 
     popAll(fn: (value: Struct<StructDef>) => void): number {
+        const result = this.waitForData()
+        if (result == false) return 0;
         let tail = this.localReader;
-
-        if (this.cachedWriter === tail) {
-            this.cachedWriter = Atomics.load(this.view, this.hOff);
-            if (tail === this.cachedWriter) return 0;
-        }
 
         const headSnapshot = this.cachedWriter;
         let count = 0;

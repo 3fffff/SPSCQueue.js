@@ -19,8 +19,9 @@ export class SPSC<T extends number = number> {
     private cachedWriter: number;
     private localReader: number;
     private localWriter: number;
+    private notify: boolean = false;
 
-    constructor(capacity: number, type: TypedArrayConstructor, buffer?: SharedArrayBuffer) {
+    constructor(capacity: number, type: TypedArrayConstructor, buffer?: SharedArrayBuffer, notify?: boolean) {
         const cap = capacity ?? 64;
         const Type = type ?? Int32Array;
 
@@ -34,6 +35,9 @@ export class SPSC<T extends number = number> {
         // Word offsets (byte offset / 4)
         this.hOff = 0;
         this.tOff = CACHE_LINE / 4;
+        if (notify === undefined)
+            this.notify = false
+        else this.notify = notify
 
         if (!buffer) {
             this.sharedbuffer = new SharedArrayBuffer(totalBytes);
@@ -70,16 +74,35 @@ export class SPSC<T extends number = number> {
         this.data[head] = v;
         this.localWriter = nextHead;
         Atomics.store(this.view, this.hOff, nextHead);
+        if (this.notify)
+            Atomics.notify(this.view, this.hOff, 1)
         return true;
+    }
+
+    waitForData(): boolean {
+        const tail = this.localReader;
+        if (this.cachedWriter === tail) {
+            this.cachedWriter = Atomics.load(this.view, this.hOff);
+
+            if (this.notify) {
+                while (this.cachedWriter === tail) {
+                    Atomics.wait(this.view, this.hOff, this.cachedWriter);
+                    this.cachedWriter = Atomics.load(this.view, this.hOff);
+                }
+            }
+            else if (this.cachedWriter === tail) {
+                return false;
+            }
+        }
+        return true
     }
 
     // CONSUMER
     pop(): T | null {
+        const result = this.waitForData()
+        if (result == false) return null;
+
         const tail = this.localReader;
-        if (this.cachedWriter === tail) {
-            this.cachedWriter = Atomics.load(this.view, this.hOff)
-            if (this.cachedWriter === tail) return null;
-        };
 
         const v = this.data[tail] as T;
         let nextTail = (tail + 1);
@@ -121,19 +144,20 @@ export class SPSC<T extends number = number> {
         if (this.localWriter >= this.cap)
             this.localWriter -= this.cap;
         Atomics.store(this.view, this.hOff, this.localWriter);
+        if (this.notify)
+            Atomics.notify(this.view, this.hOff, 1)
 
         return len;
     }
 
     // CONSUMER: Batch process
     popAll(fn: (v: T) => void): number {
-        let tail = this.localReader;
-        if (this.cachedWriter === tail) {
-            this.cachedWriter = Atomics.load(this.view, this.hOff)
-            if (this.cachedWriter === tail) return 0;
-        };
+
+        const result = this.waitForData()
+        if (result == false) return 0;
         let count = 0;
 
+        let tail = this.localReader;
         const headSnapshot = this.cachedWriter;
 
         while (tail !== headSnapshot) {
